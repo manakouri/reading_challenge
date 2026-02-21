@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Reading Challenge</title>
+    <script src="https://www.gstatic.com/firebasejs/9.1.3/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.1.3/firebase-firestore-compat.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Fredoka+One&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #FFD700; --secondary: #FF4500; --bg: #00A8E8; --white: #FFFFFF; --dark: #333; }
+        body { font-family: 'Fredoka One', cursive; background: var(--bg); color: var(--white); margin: 0; overflow-x: hidden; }
+        
+        /* Game Show Header */
+        .header { background: var(--secondary); padding: 30px; border-bottom: 8px solid #cc3700; box-shadow: 0 4px 15px rgba(0,0,0,0.3); position: relative; }
+        h1 { font-family: 'Luckiest Guy', cursive; font-size: clamp(2.5rem, 8vw, 5rem); margin: 0; color: var(--primary); text-shadow: 5px 5px 0px #000; letter-spacing: 3px; }
+        
+        .container { display: flex; flex-direction: column; align-items: center; padding: 40px 20px; }
+        
+        /* Progress Bar Section */
+        .progress-box { width: 100%; max-width: 900px; background: rgba(0,0,0,0.2); padding: 20px; border-radius: 30px; margin-bottom: 50px; }
+        .progress-container { width: 100%; background: #eee; border: 6px solid #000; border-radius: 50px; height: 70px; position: relative; overflow: hidden; }
+        #progress-bar { height: 100%; background: linear-gradient(90deg, #4CAF50, #a8e063); width: 0%; transition: width 1.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .target-text { position: absolute; width: 100%; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.8rem; color: #000; text-shadow: 1px 1px 0px #fff; }
+
+        /* Leaderboard Podium */
+        .leaderboard { display: flex; justify-content: center; gap: 25px; width: 100%; flex-wrap: wrap; margin-top: 20px; }
+        .team-card { background: var(--white); color: var(--dark); padding: 25px; border-radius: 25px; border: 5px solid var(--primary); min-width: 220px; box-shadow: 0 10px 0px rgba(0,0,0,0.2); transition: all 0.3s ease; animation: popIn 0.5s ease forwards; }
+        .team-card.top-three { transform: scale(1.1); border: 8px solid var(--primary); z-index: 2; }
+        .rank { font-size: 1.5rem; color: var(--secondary); margin-bottom: 5px; }
+        .team-name { font-size: 2.2rem; line-height: 1; margin-bottom: 10px; }
+        .points { font-size: 3rem; color: var(--bg); background: #f0f0f0; border-radius: 15px; }
+
+        /* Admin Styles */
+        #admin-view { background: #f4f4f4; color: #333; min-height: 100vh; padding: 20px; }
+        .admin-card { background: white; padding: 20px; border-radius: 15px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); max-width: 600px; margin-left: auto; margin-right: auto; }
+        .score-btns button { margin: 5px; padding: 10px; border: none; border-radius: 5px; cursor: pointer; font-family: inherit; }
+        .btn-warmup { background: #8e44ad; color: white; }
+        .btn-finalist { background: #2980b9; color: white; }
+        .btn-grand { background: #27ae60; color: white; }
+        .btn-delete { background: #c0392b; color: white; margin-left: 10px; }
+        
+        .hidden { display: none; }
+        .nav-btn { position: fixed; bottom: 20px; right: 20px; padding: 10px; background: rgba(0,0,0,0.5); color: white; border: none; border-radius: 50%; width: 50px; height: 50px; cursor: pointer; }
+
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.5); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="classroom-view">
+        <div class="header">
+            <h1>THE READING CHALLENGE</h1>
+        </div>
+        <div class="container">
+            <div class="progress-box">
+                <h2 id="reward-display" style="margin-top:0; color:var(--primary); font-size: 2rem;">GOAL: LOADING...</h2>
+                <div class="progress-container">
+                    <div id="progress-bar"></div>
+                    <div class="target-text" id="target-text">0 / 0 Points</div>
+                </div>
+            </div>
+
+            <div class="leaderboard" id="leaderboard">
+                </div>
+        </div>
+    </div>
+
+    <div id="admin-view" class="hidden">
+        <h1>Backstage Control</h1>
+        <div class="admin-card">
+            <h3>🏆 Class Goal Settings</h3>
+            <input type="number" id="target-input" placeholder="Point Target">
+            <input type="text" id="reward-input" placeholder="Reward Description">
+            <button onclick="updateSettings()">Save Class Goal</button>
+        </div>
+
+        <div class="admin-card">
+            <h3>👥 Manage Teams</h3>
+            <input type="text" id="team-name-input" placeholder="Team Name">
+            <button onclick="addTeam()">Add New Team</button>
+        </div>
+
+        <div class="admin-card">
+            <h3>⭐ Record Points</h3>
+            <div id="admin-team-list"></div>
+        </div>
+        <button onclick="toggleView()" style="padding:15px; width:100%; max-width:600px;">Return to Main Screen</button>
+    </div>
+
+    <button class="nav-btn" onclick="toggleView()">🔑</button>
+
+    <script>
+        // Replace this with YOUR Firebase config from the console
+        const firebaseConfig = {
+          apiKey: "REPLACE_ME",
+          authDomain: "REPLACE_ME",
+          projectId: "REPLACE_ME",
+          storageBucket: "REPLACE_ME",
+          messagingSenderId: "REPLACE_ME",
+          appId: "REPLACE_ME"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        let currentClassTarget = 100;
+
+        function toggleView() {
+            document.getElementById('classroom-view').classList.toggle('hidden');
+            document.getElementById('admin-view').classList.toggle('hidden');
+        }
+
+        // --- DATA SYNC ---
+
+        // Listen for Settings
+        db.collection("settings").doc("main").onSnapshot((doc) => {
+            if (doc.exists) {
+                const data = doc.data();
+                currentClassTarget = data.target;
+                document.getElementById('reward-display').innerText = `GOAL: ${data.reward.toUpperCase()}`;
+                document.getElementById('target-input').value = data.target;
+                document.getElementById('reward-input').value = data.reward;
+            }
+        });
+
+        // Listen for Teams
+        db.collection("teams").orderBy("points", "desc").onSnapshot((snapshot) => {
+            const teams = [];
+            let totalPoints = 0;
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                teams.push({id: doc.id, ...data});
+                totalPoints += data.points;
+            });
+            renderStage(teams, totalPoints);
+            renderAdmin(teams);
+        });
+
+        // --- STAGE LOGIC ---
+
+        function renderStage(teams, total) {
+            const lb = document.getElementById('leaderboard');
+            lb.innerHTML = '';
+
+            // Update Progress
+            const percent = (total / currentClassTarget) * 100;
+            document.getElementById('progress-bar').style.width = Math.min(percent, 100) + '%';
+            document.getElementById('target-text').innerText = `${total} / ${currentClassTarget} Points`;
+
+            // Identify Podium (Top 3 or more if tied)
+            const podiumLimit = 3;
+            teams.forEach((team, index) => {
+                const isTiedWithThird = index >= podiumLimit && teams[podiumLimit-1] && team.points === teams[podiumLimit-1].points;
+                
+                if (index < podiumLimit || isTiedWithThird) {
+                    const card = document.createElement('div');
+                    card.className = `team-card ${index < 3 ? 'top-three' : ''}`;
+                    card.innerHTML = `
+                        <div class="rank">RANK #${index + 1}</div>
+                        <div class="team-name">${team.name}</div>
+                        <div class="points">${team.points}</div>
+                    `;
+                    lb.appendChild(card);
+                }
+            });
+        }
+
+        // --- ADMIN LOGIC ---
+
+        function renderAdmin(teams) {
+            const list = document.getElementById('admin-team-list');
+            list.innerHTML = '';
+            teams.forEach(team => {
+                const div = document.createElement('div');
+                div.style.borderBottom = "1px solid #ccc";
+                div.style.padding = "10px 0";
+                div.innerHTML = `
+                    <strong>${team.name}</strong> (${team.points} pts)
+                    <div class="score-btns">
+                        <button class="btn-warmup" onclick="addPoints('${team.id}', 2)">+2 Warm-up</button>
+                        <button class="btn-finalist" onclick="addPoints('${team.id}', 5)">+5 Finalist</button>
+                        <button class="btn-grand" onclick="addPoints('${team.id}', 10)">+10 Grand Prize</button>
+                        <button class="btn-delete" onclick="deleteTeam('${team.id}')">🗑️</button>
+                    </div>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        async function addPoints(id, pts) {
+            await db.collection("teams").doc(id).update({
+                points: firebase.firestore.FieldValue.increment(pts)
+            });
+        }
+
+        async function addTeam() {
+            const name = document.getElementById('team-name-input').value;
+            if (name) {
+                await db.collection("teams").add({ name: name, points: 0 });
+                document.getElementById('team-name-input').value = '';
+            }
+        }
+
+        async function deleteTeam(id) {
+            if(confirm("Remove this team?")) {
+                await db.collection("teams").doc(id).delete();
+            }
+        }
+
+        async function updateSettings() {
+            const t = parseInt(document.getElementById('target-input').value);
+            const r = document.getElementById('reward-input').value;
+            await db.collection("settings").doc("main").set({ target: t, reward: r });
+            alert("Settings Updated!");
+        }
+    </script>
+</body>
+</html>
